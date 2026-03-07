@@ -41,7 +41,7 @@
     ```
 2.  克隆本仓库（或下载解压）：
     ```bash
-    git clone https://github.com/YOUR_USERNAME/comfyui-image-metrics.git
+    git clone https://github.com/claudia2020shen/comfyui-image-metrics.git
     # 或者如果是本地文件夹，确保结构正确
     ```
 3.  安装依赖项：
