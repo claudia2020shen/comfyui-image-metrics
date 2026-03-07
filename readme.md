@@ -1,39 +1,105 @@
-ComfyUI Image Quality Metrics (MSE/PSNR/SSIM/Hash)
-这是一个专为 ComfyUI 设计的自定义节点插件，旨在为图像生成工作流提供专业级的质量评估工具。它允许用户在一个节点内同时对比两张图像（通常是“原图/参考图”与“生成图”），并输出四个关键的质量指标。
-🌟 核心功能
-本插件提供以下四大指标的实时计算：
-MSE (Mean Squared Error - 均方误差)
-衡量图像像素值的平均平方差。数值越低，表示两张图越相似。
-PSNR (Peak Signal-to-Noise Ratio - 峰值信噪比)
-基于 MSE 的对数度量，单位为 dB。数值越高，表示图像质量越好，噪声越少。
-SSIM (Structural Similarity Index - 结构相似性)
-模仿人类视觉系统，评估图像的结构、亮度和对比度相似度。范围 0~1，数值越接近 1，表示结构越相似。
-Perceptual Hash Distance (感知哈希汉明距离)
-计算 pHash 并得出汉明距离。特别优化：采用手动位运算（XOR + Count Bits）而非库自带的减法操作，彻底解决了某些环境下 imagehash 对象相减返回错误或异常的问题。数值越低（0 为完全相同），表示感知内容越相似。
-🛠️ 技术亮点
-高稳定性 Hash 算法：针对 imagehash 库在特定版本或极端情况（如全黑/全白图、完全相同图）下直接相减可能失效的问题，本插件实现了底层二进制位运算逻辑。通过将哈希转为十六进制整数进行异或操作，确保汉明距离计算在任何环境下都准确无误。
-多版本兼容：自动检测并适配新旧版本的 scikit-image 库（处理 channel_axis vs multichannel 参数差异）。
-智能预处理：自动处理图像尺寸不匹配问题（强制 Resize 对齐），并自动剥离 Alpha 通道，仅计算 RGB 色彩信息，避免透明通道干扰评分。
-一键报告：除了输出独立的数值外，还生成格式化的文本报告，可直接连接 Save Text 节点保存为 CSV/TXT 日志，便于批量跑图后的数据分析。
-📦 依赖项 (Requirements)
-安装本插件需要以下 Python 库（通常由 ComfyUI Manager 自动安装）：
-scikit-image
-imagehash
-numpy
-Pillow
-opencv-python-headless (可选备用)
-🔧 使用方法
-输入：
-image_original: 连接参考图/原图。
-image_generated: 连接模型生成的图像。
-hash_size: 设置感知哈希的尺寸（默认 8x8，值越大越敏感但计算稍慢）。
-输出：
-MSE, PSNR, SSIM, HASH_DISTANCE: 数值输出，可用于条件判断（如：若 SSIM < 0.7 则触发重绘）。
-REPORT_TEXT: 包含所有数据的文本字符串。
-典型工作流：
-Load Image (Ref) + KSampler (Gen) -> Image Quality Metrics -> Save Text (Log)。
-用于训练 LoH/Dreambooth 时的自动化筛选，或图生图（Img2Img）的重绘幅度测试。
-⚠️ 注意事项
-图像尺寸：如果两张输入图片尺寸不一致，节点会自动将生成图缩放至与原图一致后再计算。
-颜色空间：计算基于 RGB 空间，Alpha 通道将被忽略。
-性能：SSIM 和 Hash 计算涉及较复杂的数学运算，在处理 4K 高分辨率图片时可能会有轻微延迟，建议在下采样后或使用缩略图进行快速预筛。
+# ComfyUI Image Quality Metrics (MSE/PSNR/SSIM/Hash)
+
+一个专为 **ComfyUI** 设计的高级图像质量评估节点。它能够在单次执行中计算 **MSE**, **PSNR**, **SSIM** 和 **感知哈希汉明距离 (Perceptual Hash Distance)**，为图像生成工作流提供量化的质量反馈。
+
+## 🌟 核心亮点
+
+*   **全能指标集成**: 一个节点输出四大核心指标，无需串联多个节点。
+*   **🛡️ 修复版 Hash 算法**: 针对 `imagehash` 库在某些版本或环境下直接相减 (`hash1 - hash2`) 导致返回对象、0 或异常的问题，本插件采用了**底层位运算重构**。通过将哈希转换为整数并进行异或 (XOR) 和位计数，确保汉明距离计算在任何情况下都**绝对稳定且准确**。
+*   **智能兼容**: 自动适配新旧版本的 `scikit-image` (处理 `channel_axis` 与 `multichannel` 参数差异)。
+*   **自动化友好**: 输出格式化的文本报告，可直接连接 `Save Text` 节点记录日志，便于批量跑图后的数据分析与筛选。
+*   **预处理增强**: 自动处理尺寸不匹配（Resize 对齐）和 Alpha 通道剥离，专注于 RGB 内容对比。
+
+---
+
+## 📊 指标说明
+
+| 指标 | 全称 | 含义 | 理想值 |
+| :--- | :--- | :--- | :--- |
+| **MSE** | Mean Squared Error | 均方误差，像素级差异的平均平方值 | **越低越好** (0 为完全相同) |
+| **PSNR** | Peak Signal-to-Noise Ratio | 峰值信噪比，基于 MSE 的对数度量 (dB) | **越高越好** (通常 >30dB 为佳) |
+| **SSIM** | Structural Similarity | 结构相似性，模拟人眼对结构/亮度/对比度的感知 | **越接近 1 越好** |
+| **Hash Dist** | Perceptual Hash Distance | 感知哈希汉明距离，衡量视觉感知的差异位数 | **越低越好** (0 为视觉极似) |
+
+---
+
+## 🚀 安装方法
+
+### 方法 A: 使用 ComfyUI Manager (推荐)
+
+1.  打开 ComfyUI Manager。
+2.  点击 **"Install Missing Custom Nodes"** 或在搜索栏搜索 `Image Quality Metrics`。
+3.  找到本插件并点击 **Install**。
+4.  Manager 会自动安装所需的 Python 依赖 (`scikit-image`, `imagehash` 等)。
+5.  **重启 ComfyUI**。
+
+### 方法 B: 手动安装
+
+1.  进入 ComfyUI 的自定义节点目录：
+    ```bash
+    cd ComfyUI/custom_nodes/
+    ```
+2.  克隆本仓库（或下载解压）：
+    ```bash
+    git clone https://github.com/YOUR_USERNAME/comfyui-image-metrics.git
+    # 或者如果是本地文件夹，确保结构正确
+    ```
+3.  安装依赖项：
+    *   **标准环境**:
+        ```bash
+        pip install -r ComfyUI/custom_nodes/comfyui-image-metrics/requirements.txt
+        ```
+    *   **Windows 便携版 (Embedded Python)**:
+        ```cmd
+        .\python_embeded\python.exe -m pip install -r .\custom_nodes\comfyui-image-metrics\requirements.txt
+        ```
+4.  **重启 ComfyUI**。
+
+---
+
+## 🔧 依赖项 (Requirements)
+
+本插件依赖以下库（已在 `requirements.txt` 中列出）：
+
+*   `scikit-image>=0.19.0` (用于 MSE, PSNR, SSIM)
+*   `imagehash>=4.3.1` (用于 Perceptual Hash)
+*   `numpy`
+*   `Pillow`
+*   `opencv-python-headless` (可选备用)
+
+---
+
+## 💡 使用方法
+
+### 节点位置
+在 ComfyUI 菜单中搜索：`Image Quality Metrics` 或 `Analysis` 类别下查找。
+
+### 输入参数
+*   **`image_original`**: 参考图像（Ground Truth / Original）。
+*   **`image_generated`**: 生成图像（Output / Result）。
+*   **`hash_size`**: (整数) 感知哈希的尺寸，默认为 `8`。
+    *   范围: 4 ~ 64。
+    *   值越小计算越快，对细节变化越不敏感；值越大越敏感。
+
+### 输出
+*   **`MSE`** (Float): 均方误差值。
+*   **`PSNR`** (Float): 峰值信噪比 (dB)。
+*   **`SSIM`** (Float): 结构相似性指数 (0~1)。
+*   **`HASH_DISTANCE`** (Int): 汉明距离 (比特位差异数)。
+*   **`REPORT_TEXT`** (String): 包含所有指标的格式化文本报告。
+
+### 典型工作流示例
+1.  加载一张原图 (`Load Image`)。
+2.  通过 KSampler 生成一张新图。
+3.  将两张图连接到 **`Image Quality Metrics`** 节点。
+4.  将 `REPORT_TEXT` 输出连接到 **`Save Text`** 节点，设置文件路径为 `logs/metrics.txt` (开启 "append" 模式)。
+5.  *(可选)* 将 `SSIM` 输出连接到 **`If Condition`** 节点，如果 SSIM < 0.7，则触发重新生成或发送通知。
+
+---
+
+## 🛠️ 技术细节：为什么我们要修复 Hash 计算？
+
+在使用 `imagehash` 库时，常见的做法是直接相减来获取汉明距离：
+```python
+# ❌ 不推荐的做法 (可能在某些版本/环境下出错)
+distance = hash1 - hash2 
