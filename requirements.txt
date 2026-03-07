@@ -1,0 +1,5 @@
+scikit-image
+imagehash
+numpy
+Pillow
+opencv-python-headless
